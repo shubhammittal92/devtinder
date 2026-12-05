@@ -75,6 +75,49 @@ const userSchema = new mongoose.Schema(
     skills: {
       type: [String],
     },
+    // --- LinkedIn-flavor professional fields ---
+    headline: {
+      type: String,
+      maxLength: 120,
+      default: "",
+    },
+    company: {
+      type: String,
+      maxLength: 80,
+      default: "",
+    },
+    role: {
+      type: String,
+      maxLength: 80,
+      default: "",
+    },
+    experienceYears: {
+      type: Number,
+      min: 0,
+      max: 60,
+    },
+    education: {
+      type: String,
+      maxLength: 120,
+      default: "",
+    },
+    // --- Tinder-flavor matching intent ---
+    intent: {
+      type: String,
+      enum: {
+        values: [
+          "hackathon",
+          "oss",
+          "mentor",
+          "mentee",
+          "cofounder",
+          "pair-programming",
+          "networking",
+        ],
+        message: `{VALUE} is not a valid intent`,
+      },
+      default: "networking",
+    },
   },
   {
     timestamps: true,
