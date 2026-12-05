@@ -16,6 +16,7 @@ const bcrypt = require("bcrypt");
 const User = require("../src/models/user");
 const ConnectionRequest = require("../src/models/connectionRequest");
 const { Chat } = require("../src/models/chat");
+const { Room } = require("../src/models/room");
 
 const DEMO_PASSWORD = "DemoPass@123";
 const HERO = "aarav@demo.devswipe.app";
@@ -136,10 +137,84 @@ const run = async () => {
   ]);
   console.log("  seeded 2 chat threads");
 
+  // --- Topic Rooms: group chat, no match required ---
+  await Room.deleteMany({});
+  const roomDefs = [
+    {
+      name: "Hackathon teammates — Dec 2026",
+      description: "Looking for teammates for upcoming hackathons.",
+      topic: "hackathon",
+      emoji: "⚡",
+      members: ["aarav", "ananya", "dev", "priya", "sid"],
+      seedMessages: [
+        ["dev", "Anyone building for the HackIndia finals this month?"],
+        ["ananya", "I'm in! Have an ML idea, need a frontend + backend pair."],
+        ["aarav", "I can do backend. What's the stack looking like?"],
+      ],
+    },
+    {
+      name: "Open-source collaborators",
+      description: "Find a PR buddy, review each other's contributions.",
+      topic: "oss",
+      emoji: "🛠️",
+      members: ["aarav", "isha", "diya", "karan", "tara"],
+      seedMessages: [
+        ["isha", "Just opened a PR on a React a11y issue, would love a review 👀"],
+        ["karan", "Send it over, I'll take a look today."],
+      ],
+    },
+    {
+      name: "Mentors & mentees",
+      description: "For people offering or looking for mentorship.",
+      topic: "mentor",
+      emoji: "🎓",
+      members: ["kabir", "arjun", "aditya", "meera", "riya"],
+      seedMessages: [
+        ["arjun", "Happy to do a system-design mock interview for anyone prepping."],
+        ["meera", "I'd love that! DMing you."],
+      ],
+    },
+    {
+      name: "Co-founder search",
+      description: "Pre-idea or early-stage, looking for a technical co-founder.",
+      topic: "cofounder",
+      emoji: "🚀",
+      members: ["rohan", "zoya"],
+      seedMessages: [
+        ["rohan", "Working on a dev-tools idea, looking for a frontend-strong co-founder."],
+      ],
+    },
+    {
+      name: "General — say hi 👋",
+      description: "No agenda, just a place to meet other devs.",
+      topic: "general",
+      emoji: "💬",
+      members: ["aarav", "isha", "rohan", "meera", "yash"],
+      seedMessages: [["yash", "New here — excited to find people to build with!"]],
+    },
+  ];
+
+  for (const def of roomDefs) {
+    const memberIds = def.members.map((p) => id(`${p}@demo.devswipe.app`));
+    const room = await Room.create({
+      name: def.name,
+      description: def.description,
+      topic: def.topic,
+      emoji: def.emoji,
+      members: memberIds,
+      messages: def.seedMessages.map(([person, text]) => ({
+        senderId: id(`${person}@demo.devswipe.app`),
+        text,
+      })),
+    });
+    console.log(`  room "${room.name}" (${room.members.length} members)`);
+  }
+
   const counts = {
     users: await User.countDocuments(),
     requests: await ConnectionRequest.countDocuments(),
     chats: await Chat.countDocuments(),
+    rooms: await Room.countDocuments(),
   };
   console.log("Done:", JSON.stringify(counts));
   console.log("Hero login: %s / %s", HERO, DEMO_PASSWORD);

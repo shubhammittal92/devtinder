@@ -1,6 +1,7 @@
 const socket = require("socket.io");
 const crypto = require("crypto");
 const { Chat } = require("../models/chat");
+const { Room } = require("../models/room");
 const { allowedOrigins } = require("../config/config");
 
 const getSecretRoomId = (userId, targetUserId) => {
@@ -140,6 +141,57 @@ const initializeSocket = (server) => {
         }
       }
     });
+
+    // --- Topic Rooms: group chat scoped by intent/topic ---
+    // Lower-friction than 1:1 chat -- no match required, just membership.
+    const roomSocketId = (roomId) => `room:${roomId}`;
+
+    socket.on("room:join", ({ roomId }) => {
+      if (!roomId) return;
+      socket.join(roomSocketId(roomId));
+    });
+
+    socket.on("room:leave", ({ roomId }) => {
+      if (!roomId) return;
+      socket.leave(roomSocketId(roomId));
+    });
+
+    socket.on(
+      "room:sendMessage",
+      async ({ roomId, userId, firstName, lastName, photoUrl, text }) => {
+        try {
+          if (!roomId || !text || !text.trim()) return;
+
+          const room = await Room.findById(roomId);
+          if (!room) return;
+
+          const isMember = room.members.some((m) => m.toString() === userId);
+          if (!isMember) {
+            socket.emit("room:error", {
+              message: "Join the room before posting.",
+            });
+            return;
+          }
+
+          room.messages.push({ senderId: userId, text: text.trim() });
+          await room.save();
+          const saved = room.messages[room.messages.length - 1];
+
+          io.to(roomSocketId(roomId)).emit("room:messageReceived", {
+            _id: saved._id,
+            roomId,
+            senderId: userId,
+            firstName,
+            lastName,
+            photoUrl,
+            text: saved.text,
+            createdAt: saved.createdAt,
+          });
+        } catch (err) {
+          console.log(err);
+        }
+      }
+    );
   });
 };
 
