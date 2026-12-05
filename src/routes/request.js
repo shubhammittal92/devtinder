@@ -34,7 +34,28 @@ requestRouter.post(
           { fromUserId: toUserId, toUserId: fromUserId },
         ],
       });
+
+      // Mutual-match detection: if the OTHER person already sent an
+      // "interested" request to ME, and I'm now interested back, this is a
+      // match -- auto-accept both sides instead of making them separately
+      // review each other's request (Tinder-style instant match).
       if (existingConnectionRequest) {
+        const isReverseInterested =
+          existingConnectionRequest.fromUserId.toString() === toUserId &&
+          existingConnectionRequest.toUserId.toString() ===
+            fromUserId.toString() &&
+          existingConnectionRequest.status === "interested";
+
+        if (status === "interested" && isReverseInterested) {
+          existingConnectionRequest.status = "accepted";
+          await existingConnectionRequest.save();
+          return res.json({
+            message: "It's a match! 🎉",
+            isMatch: true,
+            data: existingConnectionRequest,
+          });
+        }
+
         return res
           .status(400)
           .send({ message: "Connection Request Already Exists!!" });
@@ -48,15 +69,10 @@ requestRouter.post(
 
       const data = await connectionRequest.save();
 
-      // const emailRes = await sendEmail.run(
-      //   "A new friend request from " + req.user.firstName,
-      //   req.user.firstName + " is " + status + " in " + toUser.firstName
-      // );
-      // console.log(emailRes);
-
       res.json({
         message:
           req.user.firstName + " is " + status + " in " + toUser.firstName,
+        isMatch: false,
         data,
       });
     } catch (err) {

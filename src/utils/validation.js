@@ -27,6 +27,12 @@ const validateEditProfileData = (req) => {
       "age",
       "about",
       "skills",
+      "headline",
+      "company",
+      "role",
+      "experienceYears",
+      "education",
+      "intent",
     ];
   
     const isEditAllowed = Object.keys(req.body).every((field) =>
