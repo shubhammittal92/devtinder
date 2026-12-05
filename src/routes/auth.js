@@ -22,7 +22,10 @@ router.post("/signup", async (req, res) => {
     const token = await savedUser.getJWT();
 
     res.cookie("token", token, {
-      expires: new Date(Date.now() + 8 * 3600000),
+      httpOnly: true,
+      secure: true,
+      sameSite: "None",
+      maxAge: 1000 * 60 * 60 * 24, // 1 day
     });
 
     res.json({ message: "User Added successfully!", data: savedUser });
@@ -61,6 +64,9 @@ router.post("/login", async (req, res) => {
 
 router.post("/logout", async (req, res) => {
     res.cookie("token", null, {
+        httpOnly: true,
+        secure: true,
+        sameSite: "None",
         expires: new Date(Date.now()),
       });
       res.send("Logout Successful!!");

@@ -1,7 +1,7 @@
 const socket = require("socket.io");
 const crypto = require("crypto");
 const { Chat } = require("../models/chat");
-const ConnectionRequest = require("../models/connectionRequest");
+const { allowedOrigins } = require("../config/config");
 
 const getSecretRoomId = (userId, targetUserId) => {
   return crypto
@@ -13,27 +13,61 @@ const getSecretRoomId = (userId, targetUserId) => {
 const initializeSocket = (server) => {
   const io = socket(server, {
     cors: {
-      origin: "https://devtinder-web-opqj.onrender.com",
+      origin: allowedOrigins,
+      credentials: true,
     },
-    path: "/api/socket.io", // Add this line
+    path: "/api/socket.io",
   });
 
+  // In-memory presence tracking. Maps userId -> Set of active socket ids, and
+  // userId -> last-seen timestamp (used once the user goes fully offline).
+  const onlineUsers = new Map();
+  const lastSeen = new Map();
+
+  const isOnline = (userId) => onlineUsers.has(userId);
+
   io.on("connection", (socket) => {
+    // Client announces who it is right after connecting.
+    socket.on("register", ({ userId }) => {
+      if (!userId) return;
+      socket.data.userId = userId;
+      if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
+      onlineUsers.get(userId).add(socket.id);
+      // Tell everyone this user is now online.
+      io.emit("presence:update", { userId, online: true });
+    });
+
+    // Answer a direct presence query for one user.
+    socket.on("presence:get", ({ targetUserId }, callback) => {
+      if (typeof callback !== "function") return;
+      callback({
+        online: isOnline(targetUserId),
+        lastSeen: lastSeen.get(targetUserId) || null,
+      });
+    });
+
     socket.on("joinChat", ({ firstName, userId, targetUserId }) => {
       const roomId = getSecretRoomId(userId, targetUserId);
-      console.log(firstName + " joined Room : " + roomId);
       socket.join(roomId);
+    });
+
+    // Typing indicators — relayed to the other participant only.
+    socket.on("typing", ({ userId, targetUserId, firstName }) => {
+      const roomId = getSecretRoomId(userId, targetUserId);
+      socket.to(roomId).emit("typing", { userId, firstName });
+    });
+
+    socket.on("stopTyping", ({ userId, targetUserId }) => {
+      const roomId = getSecretRoomId(userId, targetUserId);
+      socket.to(roomId).emit("stopTyping", { userId });
     });
 
     socket.on(
       "sendMessage",
       async ({ firstName, lastName, userId, targetUserId, text }) => {
-        // Save messages to the database
         try {
+          if (!text || !text.trim()) return;
           const roomId = getSecretRoomId(userId, targetUserId);
-          console.log(firstName + " " + text);
-
-          // TODO: Check if userId & targetUserId are friends
 
           let chat = await Chat.findOne({
             participants: { $all: [userId, targetUserId] },
@@ -46,20 +80,66 @@ const initializeSocket = (server) => {
             });
           }
 
-          chat.messages.push({
-            senderId: userId,
-            text,
-          });
-
+          chat.messages.push({ senderId: userId, text: text.trim() });
           await chat.save();
-          io.to(roomId).emit("messageReceived", { firstName, lastName, text });
+
+          const saved = chat.messages[chat.messages.length - 1];
+
+          io.to(roomId).emit("messageReceived", {
+            _id: saved._id,
+            senderId: userId,
+            firstName,
+            lastName,
+            text: saved.text,
+            createdAt: saved.createdAt,
+            seen: false,
+          });
         } catch (err) {
           console.log(err);
         }
       }
     );
 
-    socket.on("disconnect", () => {});
+    // Recipient opened/read the chat — mark the other party's messages seen.
+    socket.on("markSeen", async ({ userId, targetUserId }) => {
+      try {
+        const roomId = getSecretRoomId(userId, targetUserId);
+        const chat = await Chat.findOne({
+          participants: { $all: [userId, targetUserId] },
+        });
+        if (!chat) return;
+
+        let changed = false;
+        chat.messages.forEach((msg) => {
+          if (msg.senderId.toString() === targetUserId && !msg.seen) {
+            msg.seen = true;
+            changed = true;
+          }
+        });
+        if (changed) {
+          await chat.save();
+          // Notify the room that `userId` has read messages from `targetUserId`.
+          io.to(roomId).emit("messagesSeen", { by: userId });
+        }
+      } catch (err) {
+        console.log(err);
+      }
+    });
+
+    socket.on("disconnect", () => {
+      const userId = socket.data.userId;
+      if (!userId) return;
+      const sockets = onlineUsers.get(userId);
+      if (sockets) {
+        sockets.delete(socket.id);
+        if (sockets.size === 0) {
+          onlineUsers.delete(userId);
+          const ts = Date.now();
+          lastSeen.set(userId, ts);
+          io.emit("presence:update", { userId, online: false, lastSeen: ts });
+        }
+      }
+    });
   });
 };
 
