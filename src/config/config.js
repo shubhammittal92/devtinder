@@ -4,6 +4,16 @@ const PORT = process.env.PORT || 3000;
 
 // JWT signing secret. In production ALWAYS set JWT_SECRET in the environment.
 const JWT_SECRET = process.env.JWT_SECRET || "dev@ttinder@7789";
+if (!process.env.JWT_SECRET) {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "JWT_SECRET must be set in production — refusing to start with the insecure default."
+    );
+  }
+  console.warn(
+    "[config] JWT_SECRET not set; using an insecure development fallback. Do NOT use this in production."
+  );
+}
 
 // Comma-separated list of allowed browser origins. Falls back to the known
 // production frontend plus common local Vite dev ports.
