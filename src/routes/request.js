@@ -4,6 +4,7 @@ const requestRouter = express.Router();
 const { userAuth } = require("../middlewares/auth");
 const ConnectionRequest = require("../models/connectionRequest");
 const User = require("../models/user");
+const { computeMatch, explainMatch } = require("../utils/matchExplainer");
 
 // const sendEmail = require("../utils/sendEmail");
 
@@ -49,9 +50,11 @@ requestRouter.post(
         if (status === "interested" && isReverseInterested) {
           existingConnectionRequest.status = "accepted";
           await existingConnectionRequest.save();
+          const match = computeMatch(req.user, toUser);
           return res.json({
             message: "It's a match! 🎉",
             isMatch: true,
+            matchReason: explainMatch(match, toUser.firstName),
             data: existingConnectionRequest,
           });
         }
