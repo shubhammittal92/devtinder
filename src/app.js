@@ -4,21 +4,69 @@ const mongoose = require("mongoose");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const http = require("http");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
+
+const { PORT, allowedOrigins } = require("./config/config");
 
 const app = express();
-const port = process.env.PORT || 3000; // Default to 3000 if PORT is not set
 
-// CORS Configuration
-app.use(
-  cors({
-    origin: "https://devtinder-web-opqj.onrender.com", // Frontend URL
-    credentials: true,
-  })
-);
-app.use(express.json());
+// Trust the Render/other reverse proxy so secure cookies and rate limiting
+// see the real client protocol and IP.
+app.set("trust proxy", 1);
+
+// Secure HTTP headers.
+app.use(helmet());
+
+// CORS: allow only the configured origins. Requests without an Origin header
+// (server-to-server, health checks, curl) are allowed through.
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error("Not allowed by CORS: " + origin));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+};
+app.use(cors(corsOptions));
+
+app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 
-// Importing Routes
+// Rate limiting. A generous global limiter plus a stricter one on auth routes
+// to slow down credential-stuffing / brute-force attempts.
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many attempts, please try again later." },
+});
+app.use(apiLimiter);
+app.use("/login", authLimiter);
+app.use("/signup", authLimiter);
+
+// Health check — used by uptime monitors to keep the free dyno warm and to
+// surface DB connectivity without requiring auth.
+app.get("/health", (req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  res.status(200).json({
+    status: "ok",
+    db: connected ? "connected" : "disconnected",
+    uptime: Math.round(process.uptime()),
+  });
+});
+
+// Routes
 const authRouter = require("./routes/auth");
 const profileRouter = require("./routes/profile");
 const requestRouter = require("./routes/request");
@@ -26,55 +74,42 @@ const userRouter = require("./routes/user");
 const chatRouter = require("./routes/chat");
 const initializeSocket = require("./utils/socket");
 
-// Middleware to Handle CORS Headers
-app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Credentials", "true");
-  res.header("Access-Control-Allow-Origin", "https://devtinder-web-opqj.onrender.com"); // Frontend URL
-  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-
-  // Handle Preflight Requests
-  if (req.method === "OPTIONS") {
-    return res.sendStatus(200);
-  }
-
-  next();
-});
-
-// Using Routes
 app.use("/", authRouter);
 app.use("/", profileRouter);
 app.use("/", requestRouter);
 app.use("/", userRouter);
 app.use("/", chatRouter);
 
-// Create HTTP Server
-const server = http.createServer(app);
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({ message: "Route not found" });
+});
 
-// Initialize WebSocket
+// Centralized error handler
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error(err);
+  const status = err.status || 500;
+  res.status(status).json({ message: err.message || "Internal Server Error" });
+});
+
+// Create HTTP server and attach WebSocket layer.
+const server = http.createServer(app);
 initializeSocket(server);
 
-// Connect to MongoDB
+// Connect to MongoDB then start listening.
 const connectDB = async () => {
-  try {
-    await mongoose.connect(process.env.DB_CONNECTION_SECRET, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
-    console.log("Database connected");
-  } catch (err) {
-    console.error("Database connection failed:", err.message);
-    process.exit(1); // Exit process if DB connection fails
-  }
+  await mongoose.connect(process.env.DB_CONNECTION_SECRET);
 };
 
-// Connect to Database and Start Server
 connectDB()
   .then(() => {
-    server.listen(port, () => {
-      console.log(`Server listening on port ${port}`);
+    console.log("Database connected");
+    server.listen(PORT, () => {
+      console.log(`Server listening on port ${PORT}`);
     });
   })
   .catch((err) => {
     console.error("Failed to start server:", err.message);
+    process.exit(1);
   });
