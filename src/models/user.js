@@ -118,6 +118,22 @@ const userSchema = new mongoose.Schema(
       },
       default: "networking",
     },
+    // --- Code DNA: GitHub-verified developer signal ---
+    // Populated by the GitHub OAuth flow (see routes/github.js). Never
+    // user-editable directly -- always derived from the GitHub API so it
+    // can't be faked like a typed skill tag.
+    github: {
+      username: { type: String, default: "" },
+      verified: { type: Boolean, default: false },
+      publicRepos: { type: Number, default: 0 },
+      followers: { type: Number, default: 0 },
+      topLanguages: { type: [String], default: [] }, // ranked by bytes of code, e.g. ["TypeScript","Python"]
+      languageBytes: { type: mongoose.Schema.Types.Mixed, default: {} }, // { "TypeScript": 102345, ... }
+      topics: { type: [String], default: [] }, // repo topics across their repos, e.g. ["react","rag","mcp"]
+      commitHourHistogram: { type: [Number], default: [] }, // 24 buckets, UTC hour -> commit count (last ~90 days)
+      activeRepoCount: { type: Number, default: 0 }, // repos pushed to in the last 90 days
+      lastSyncedAt: { type: Date },
+    },
   },
   {
     timestamps: true,

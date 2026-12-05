@@ -72,6 +72,7 @@ const profileRouter = require("./routes/profile");
 const requestRouter = require("./routes/request");
 const userRouter = require("./routes/user");
 const chatRouter = require("./routes/chat");
+const githubRouter = require("./routes/github");
 const initializeSocket = require("./utils/socket");
 
 app.use("/", authRouter);
@@ -79,6 +80,7 @@ app.use("/", profileRouter);
 app.use("/", requestRouter);
 app.use("/", userRouter);
 app.use("/", chatRouter);
+app.use("/", githubRouter);
 
 // 404 handler
 app.use((req, res) => {

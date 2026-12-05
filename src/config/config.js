@@ -25,4 +25,24 @@ const allowedOrigins = (
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-module.exports = { PORT, JWT_SECRET, allowedOrigins };
+// GitHub OAuth app credentials (for "Code DNA" GitHub-verified matching).
+// Create an app at https://github.com/settings/applications/new with
+// callback URL "<this API's public URL>/auth/github/callback".
+const GITHUB_CLIENT_ID = process.env.GITHUB_CLIENT_ID || "";
+const GITHUB_CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET || "";
+const GITHUB_CALLBACK_URL =
+  process.env.GITHUB_CALLBACK_URL ||
+  "https://devtinder-4-xzbi.onrender.com/auth/github/callback";
+// Where to send the browser back to after the OAuth dance completes.
+const FRONTEND_URL =
+  process.env.FRONTEND_URL || "https://devtinder-web-opqj.onrender.com";
+
+module.exports = {
+  PORT,
+  JWT_SECRET,
+  allowedOrigins,
+  GITHUB_CLIENT_ID,
+  GITHUB_CLIENT_SECRET,
+  GITHUB_CALLBACK_URL,
+  FRONTEND_URL,
+};
